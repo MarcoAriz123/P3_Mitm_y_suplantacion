@@ -1,0 +1,71 @@
+services:
+  webserver:
+    image: nginx:alpine
+    container_name: p3_webserver
+    networks:
+      wan:
+        ipv4_address: 192.168.200.10
+
+  router:
+    image: alpine:3.19
+    container_name: p3_router
+    privileged: true
+    cap_add:
+      - NET_ADMIN
+    sysctls:
+      - net.ipv4.ip_forward=1
+    networks:
+      lan:
+        ipv4_address: 10.0.0.2
+      wan:
+        ipv4_address: 192.168.200.2
+    command: >
+      sh -c "apk add --no-cache iptables iproute2 >/dev/null &&
+             iptables -t nat -A POSTROUTING -o eth1 -j MASQUERADE &&
+             echo '[router] listo' &&
+             tail -f /dev/null"
+
+  victim:
+    image: python:3.11-slim
+    container_name: p3_victim
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    networks:
+      lan:
+        ipv4_address: 10.0.0.10
+    volumes:
+      - ./detector:/detector
+    command: >
+      bash -c "apt-get update -q && apt-get install -y --no-install-recommends iproute2 iputils-ping tcpdump curl net-tools >/dev/null &&
+               pip install --quiet scapy &&
+               ip route del default 2>/dev/null; ip route add default via 10.0.0.2;
+               echo '[victim] lista, gateway -> 10.0.0.2' &&
+               tail -f /dev/null"
+
+  attacker:
+    image: alpine:edge
+    container_name: p3_attacker
+    privileged: true
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    networks:
+      lan:
+        ipv4_address: 10.0.0.20
+    command: >
+      sh -c "apk add --no-cache bettercap iproute2 --repository=http://dl-cdn.alpinelinux.org/alpine/edge/testing/ >/dev/null &&
+             ip route del default 2>/dev/null; ip route add default via 10.0.0.2;
+             echo '[attacker] listo (bettercap instalado)' &&
+             tail -f /dev/null"
+networks:
+  lan:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.0.0.0/24
+  wan:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 192.168.200.0/24

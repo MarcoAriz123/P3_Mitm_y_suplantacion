@@ -1,0 +1,61 @@
+services:
+  dns_server:
+    image: ubuntu:22.04
+    container_name: p3_dns_server
+    cap_add:
+      - NET_ADMIN
+    networks:
+      dnsnet:
+        ipv4_address: 172.20.0.10
+    volumes:
+      - ./dns_server_conf/dnsmasq.conf:/etc/dnsmasq.conf:ro
+    command: >
+      bash -c "export DEBIAN_FRONTEND=noninteractive &&
+               apt-get update -q && apt-get install -y --no-install-recommends -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' dnsmasq dnsutils &&
+               echo '[dns_server] iniciando dnsmasq autoritativo' &&
+               dnsmasq --no-daemon --conf-file=/etc/dnsmasq.conf"
+
+  dns_resolver:
+    image: ubuntu:22.04
+    container_name: p3_dns_resolver
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    networks:
+      dnsnet:
+        ipv4_address: 172.20.0.20
+    volumes:
+      - ./dns_resolver_conf/dnsmasq.conf:/etc/dnsmasq.conf:ro
+      - ./detector:/detector
+    command: >
+      bash -c "export DEBIAN_FRONTEND=noninteractive &&
+               apt-get update -q && apt-get install -y --no-install-recommends -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' dnsmasq dnsutils python3 python3-pip tcpdump &&
+               pip install --quiet scapy &&
+               dnsmasq --conf-file=/etc/dnsmasq.conf &&
+               echo '[dns_resolver] dnsmasq forwarder activo + scapy listo' &&
+               tail -f /dev/null"
+
+  attacker:
+    image: ubuntu:22.04
+    container_name: p3_dns_attacker
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    networks:
+      dnsnet:
+        ipv4_address: 172.20.0.30
+    volumes:
+      - ./attacker:/attacker
+    command: >
+      bash -c "export DEBIAN_FRONTEND=noninteractive &&
+               apt-get update -q && apt-get install -y --no-install-recommends -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' python3 python3-pip dnsutils &&
+               pip install --quiet scapy &&
+               echo '[attacker] listo' &&
+               tail -f /dev/null"
+
+networks:
+  dnsnet:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
